@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+
 # encoding: utf-8
 """Minimal USM (Axpo service-desk) API client used by the DCSync whitelist responder.
 

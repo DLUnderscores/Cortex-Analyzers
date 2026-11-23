@@ -9,3 +9,4 @@ thehive-templates/*.zip
 Dockerfile
 .dockerignore
 Taskfile.yml
+build

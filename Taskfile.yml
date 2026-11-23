@@ -2,26 +2,35 @@ version: "3"
 
 # task build builds the Cortex image with these analyzers and responders, FROM the Cortex image of
 # CORTEX_IMAGE, and pushes it to reg0.dreamlab.net/cysoc/cortex:
-#   task build [--yes]   release build, tagged RELEASE: <Cortex tag>-AN-<commit, 7>
-#                        (4.1.0-1-9f1bc90-DL001-AN-2cc0dd3). Refuses uncommitted changes (modified,
-#                        staged or untracked files). A tag the registry already has is moved after a
-#                        confirmation (--yes gives it).
+#   task build [--yes]   release build, tagged RELEASE: <Cortex tag>.<VERSION> (4.1.0-1.2.1), a
+#                        valid SemVer that sorts after the Cortex image it is built on and before
+#                        the next Cortex release. The commit is in the labels only. Refuses
+#                        uncommitted changes (modified, staged or untracked files). A tag the
+#                        registry already has is moved after a confirmation (--yes gives it).
 #   task build TAG=<tag> debug build, tagged <tag> as given: uncommitted changes are built in (the
 #                        image is labelled net.dreamlab.cysoc.uncommitted=true), and an existing tag
 #                        is moved without asking.
 # task version shows the tag a build would push and whether the registry has it.
+# task cortex -- <tag> moves CORTEX_IMAGE to another Cortex tag (4.1.0-1.3) with
+# build/pin_cortex.py: it pulls the image, pins its digest and, for a new tag, starts VERSION again
+# at "1".
 # CORTEX_IMAGE and UV_IMAGE are pinned by tag and digest below (task build CORTEX_IMAGE=<image>
-# builds on another Cortex); to move one, look its digest up with
+# builds on another Cortex); to move UV_IMAGE, look its digest up with
 #   docker buildx imagetools inspect <image>:<tag>
 
 vars:
+  # Our analyzers release on top of the Cortex image: raise it for every release, and start again
+  # at "1" when CORTEX_IMAGE moves to a new Cortex tag. A plain number without leading zeros
+  # (SemVer compares it numerically and forbids them).
+  VERSION: "1"
+
   REGISTRY: reg0.dreamlab.net
   PROJECT: cysoc
   SERVICE: cortex
   REPOSITORY: "{{.REGISTRY}}/{{.PROJECT}}/{{.SERVICE}}"
 
   # The Cortex image this one is built FROM: a release of the Cortex repository's `task build`.
-  CORTEX_IMAGE: reg0.dreamlab.net/cysoc/cortex:4.1.0-1-9f1bc90-DL001@sha256:54bc815231fbde915f97a50808fdee6c4644d35ec3d125e06798fe7df8f25134
+  CORTEX_IMAGE: reg0.dreamlab.net/cysoc/cortex:4.1.0-1.2@sha256:d95601455a4592b4431f90de2f4d95fbadd8c5526adfb70ad19b9de6eb203ef4
   CORTEX_TAG: '{{splitList "@" .CORTEX_IMAGE | first | splitList ":" | last}}'
 
   # uv installs the analyzers' and responders' Python requirements; only the build uses it.
@@ -35,18 +44,21 @@ vars:
     sh: git rev-parse HEAD
   DIRTY:
     sh: test -z "$(git status --porcelain)" || echo -dirty
-  RELEASE: "{{.CORTEX_TAG}}-AN-{{trunc 7 .COMMIT}}"
+  RELEASE:
+    sh: |
+      echo "{{.VERSION}}" | grep -Eq '^(0|[1-9][0-9]*)$' || { echo 'VERSION is "{{.VERSION}}": write a number without leading zeros (VERSION: "1")' >&2; exit 1; }
+      printf '%s.%s' "{{.CORTEX_TAG}}" "{{.VERSION}}"
 
 tasks:
   version:
     desc: Show the tag task build would push (RELEASE, or TAG=<tag>) and whether reg0 has it
     silent: true
     vars:
-      VERSION: "{{.TAG | default .RELEASE}}"
-      IMAGE: "{{.REPOSITORY}}:{{.VERSION}}"
+      IMAGE_TAG: "{{.TAG | default .RELEASE}}"
+      IMAGE: "{{.REPOSITORY}}:{{.IMAGE_TAG}}"
     cmds:
       - |
-        echo "version:  {{.VERSION}}"
+        echo "version:  {{.IMAGE_TAG}}"
         echo "cortex:   {{.CORTEX_IMAGE}}"
         echo "commit:   {{.COMMIT}}{{.DIRTY}}"
         {{if .DIRTY}}echo "checkout: uncommitted changes{{if not .TAG}}: a release build refuses them{{end}}"
@@ -62,8 +74,8 @@ tasks:
   build:
     desc: Build and push the image as RELEASE (clean checkout, asks before moving a tag) or as TAG=<tag> (debug)
     vars:
-      VERSION: "{{.TAG | default .RELEASE}}"
-      IMAGE: "{{.REPOSITORY}}:{{.VERSION}}"
+      IMAGE_TAG: "{{.TAG | default .RELEASE}}"
+      IMAGE: "{{.REPOSITORY}}:{{.IMAGE_TAG}}"
     preconditions:
       - sh: '{{if and (regexMatch "^[^@]+:[^:@/]+@sha256:[0-9a-f]{64}$" .CORTEX_IMAGE) (not (hasSuffix (repeat 64 "0") .CORTEX_IMAGE))}}true{{else}}false{{end}}'
         msg: "CORTEX_IMAGE is {{.CORTEX_IMAGE}}: give it as <image>:<tag>@sha256:<digest>"
@@ -79,13 +91,20 @@ tasks:
         --build-arg UV_IMAGE={{.UV_IMAGE}}
         --build-arg ELASTICSEARCH_VERSION={{.ELASTICSEARCH_VERSION}}
         --label org.opencontainers.image.title={{.SERVICE}}
-        --label org.opencontainers.image.version={{.VERSION}}
+        --label org.opencontainers.image.version={{.IMAGE_TAG}}
         --label org.opencontainers.image.revision={{.COMMIT}}
         {{if .DIRTY}}--label net.dreamlab.cysoc.uncommitted=true{{end}}
         --label org.opencontainers.image.base.name={{.CORTEX_IMAGE}}
+        --label org.opencontainers.image.base.digest={{splitList "@" .CORTEX_IMAGE | last}}
         --label org.opencontainers.image.created={{now | date "2006-01-02T15:04:05Z07:00"}}
         --tag {{.IMAGE}} .
       - docker push {{.IMAGE}}
+
+  cortex:
+    desc: "Move CORTEX_IMAGE to another Cortex tag and pin its digest: task cortex -- 4.1.0-1.3"
+    silent: true
+    cmds:
+      - python3 build/pin_cortex.py {{.CLI_ARGS}}
 
   # Asks before a release build moves a tag the registry has; a debug build (TAG) moves it
   # without asking.
