@@ -2,7 +2,7 @@ version: "3"
 
 # task build builds the Cortex image with these analyzers and responders, FROM the Cortex image of
 # CORTEX_IMAGE, and pushes it to reg0.dreamlab.net/cysoc/cortex:
-#   task build [--yes]   release build, tagged RELEASE: <Cortex tag>.<VERSION> (4.1.0-1.2.1), a
+#   task build [--yes]   release build, tagged RELEASE: <Cortex tag>.<VERSION_DL> (4.1.0-1.2.1), a
 #                        valid SemVer that sorts after the Cortex image it is built on and before
 #                        the next Cortex release. The commit is in the labels only. Refuses
 #                        uncommitted changes (modified, staged or untracked files). A tag the
@@ -12,8 +12,8 @@ version: "3"
 #                        is moved without asking.
 # task version shows the tag a build would push and whether the registry has it.
 # task cortex -- <tag> moves CORTEX_IMAGE to another Cortex tag (4.1.0-1.3) with
-# build/pin_cortex.py: it pulls the image, pins its digest and, for a new tag, starts VERSION again
-# at "1".
+# build/pin_cortex.py: it pulls the image, pins its digest and, for a new tag, starts VERSION_DL
+# again at "1".
 # CORTEX_IMAGE and UV_IMAGE are pinned by tag and digest below (task build CORTEX_IMAGE=<image>
 # builds on another Cortex); to move UV_IMAGE, look its digest up with
 #   docker buildx imagetools inspect <image>:<tag>
@@ -22,7 +22,7 @@ vars:
   # Our analyzers release on top of the Cortex image: raise it for every release, and start again
   # at "1" when CORTEX_IMAGE moves to a new Cortex tag. A plain number without leading zeros
   # (SemVer compares it numerically and forbids them).
-  VERSION: "1"
+  VERSION_DL: "1"
 
   REGISTRY: reg0.dreamlab.net
   PROJECT: cysoc
@@ -46,19 +46,19 @@ vars:
     sh: test -z "$(git status --porcelain)" || echo -dirty
   RELEASE:
     sh: |
-      echo "{{.VERSION}}" | grep -Eq '^(0|[1-9][0-9]*)$' || { echo 'VERSION is "{{.VERSION}}": write a number without leading zeros (VERSION: "1")' >&2; exit 1; }
-      printf '%s.%s' "{{.CORTEX_TAG}}" "{{.VERSION}}"
+      echo "{{.VERSION_DL}}" | grep -Eq '^(0|[1-9][0-9]*)$' || { echo 'VERSION_DL is "{{.VERSION_DL}}": write a number without leading zeros (VERSION_DL: "1")' >&2; exit 1; }
+      printf '%s.%s' "{{.CORTEX_TAG}}" "{{.VERSION_DL}}"
 
 tasks:
   version:
     desc: Show the tag task build would push (RELEASE, or TAG=<tag>) and whether reg0 has it
     silent: true
     vars:
-      IMAGE_TAG: "{{.TAG | default .RELEASE}}"
-      IMAGE: "{{.REPOSITORY}}:{{.IMAGE_TAG}}"
+      VERSION: "{{.TAG | default .RELEASE}}"
+      IMAGE: "{{.REPOSITORY}}:{{.VERSION}}"
     cmds:
       - |
-        echo "version:  {{.IMAGE_TAG}}"
+        echo "version:  {{.VERSION}}"
         echo "cortex:   {{.CORTEX_IMAGE}}"
         echo "commit:   {{.COMMIT}}{{.DIRTY}}"
         {{if .DIRTY}}echo "checkout: uncommitted changes{{if not .TAG}}: a release build refuses them{{end}}"
@@ -74,8 +74,8 @@ tasks:
   build:
     desc: Build and push the image as RELEASE (clean checkout, asks before moving a tag) or as TAG=<tag> (debug)
     vars:
-      IMAGE_TAG: "{{.TAG | default .RELEASE}}"
-      IMAGE: "{{.REPOSITORY}}:{{.IMAGE_TAG}}"
+      VERSION: "{{.TAG | default .RELEASE}}"
+      IMAGE: "{{.REPOSITORY}}:{{.VERSION}}"
     preconditions:
       - sh: '{{if and (regexMatch "^[^@]+:[^:@/]+@sha256:[0-9a-f]{64}$" .CORTEX_IMAGE) (not (hasSuffix (repeat 64 "0") .CORTEX_IMAGE))}}true{{else}}false{{end}}'
         msg: "CORTEX_IMAGE is {{.CORTEX_IMAGE}}: give it as <image>:<tag>@sha256:<digest>"
@@ -91,7 +91,7 @@ tasks:
         --build-arg UV_IMAGE={{.UV_IMAGE}}
         --build-arg ELASTICSEARCH_VERSION={{.ELASTICSEARCH_VERSION}}
         --label org.opencontainers.image.title={{.SERVICE}}
-        --label org.opencontainers.image.version={{.IMAGE_TAG}}
+        --label org.opencontainers.image.version={{.VERSION}}
         --label org.opencontainers.image.revision={{.COMMIT}}
         {{if .DIRTY}}--label net.dreamlab.cysoc.uncommitted=true{{end}}
         --label org.opencontainers.image.base.name={{.CORTEX_IMAGE}}

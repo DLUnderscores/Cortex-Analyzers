@@ -4,8 +4,8 @@
     pin_cortex.py <tag>        (task cortex -- 4.1.0-1.3)
 
 Pulls <repository>:<tag> (the repository of the current CORTEX_IMAGE) and pins the digest docker
-reports for it; docker reads certs.d, where buildx may not. For a new tag VERSION starts again at
-"1"; for the same tag with a moved digest it is kept.
+reports for it; docker reads certs.d, where buildx may not. For a new tag VERSION_DL starts again
+at "1"; for the same tag with a moved digest it is kept.
 """
 
 import json
@@ -19,7 +19,7 @@ PLATFORM = "linux/amd64"
 
 TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 CORTEX_IMAGE = re.compile(r"^(  CORTEX_IMAGE: )(\S+):([^:/@\s]+)@(sha256:[0-9a-f]{64})$", re.M)
-VERSION = re.compile(r'^(  VERSION: )"(\d+)"$', re.M)
+VERSION_DL = re.compile(r'^(  VERSION_DL: )"(\d+)"$', re.M)
 
 
 def fail(message: str) -> None:
@@ -58,7 +58,7 @@ def main() -> None:
 
     text = TASKFILE.read_text()
     image = one(CORTEX_IMAGE, text, "CORTEX_IMAGE")
-    version = one(VERSION, text, "VERSION")
+    version = one(VERSION_DL, text, "VERSION_DL")
     prefix, repository, old_tag, old_digest = image.groups()
     old_image = f"{repository}:{old_tag}@{old_digest}"
 
@@ -81,9 +81,9 @@ def main() -> None:
     print(f"CORTEX_IMAGE: {old_image}")
     print(f"          ->  {new_image}")
     if new_version == old_version:
-        print(f"VERSION:      {old_version} (same tag, moved digest: release {new_tag}.{new_version})")
+        print(f"VERSION_DL:   {old_version} (same tag, moved digest: release {new_tag}.{new_version})")
     else:
-        print(f"VERSION:      {old_version} -> 1 (release {new_tag}.1)")
+        print(f"VERSION_DL:   {old_version} -> 1 (release {new_tag}.1)")
 
 
 if __name__ == "__main__":
