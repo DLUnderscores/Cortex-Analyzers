@@ -22,7 +22,7 @@ vars:
   # Our analyzers release on top of the Cortex image: raise it for every release, and start again
   # at "1" when CORTEX_IMAGE moves to a new Cortex tag. A plain number without leading zeros
   # (SemVer compares it numerically and forbids them).
-  VERSION_DL: "2"
+  VERSION_DL: "3"
 
   REGISTRY: reg0.dreamlab.net
   PROJECT: cysoc
