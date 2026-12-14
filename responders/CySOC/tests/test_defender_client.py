@@ -103,10 +103,29 @@ def test_run_antivirus_scan_defaults_to_quick(fake_http):
     fake_http.route("POST", f"/machines/{DEVICE_ID}/runAntiVirusScan", FakeResponse(200, {}))
     client = DefenderClient(TENANT_ID, "client", "secret", http=fake_http)
 
-    client.run_antivirus_scan(DEVICE_ID, "comment")
+    assert client.run_antivirus_scan(DEVICE_ID, "comment") is True
 
     scan_call = [c for c in fake_http.calls if c["url"].endswith("/runAntiVirusScan")][0]
     assert scan_call["json"] == {"Comment": "comment", "ScanType": "Quick"}
+
+
+def test_run_antivirus_scan_already_pending_is_not_an_error(fake_http):
+    token_route(fake_http)
+    body = {"error": {"code": "ActiveRequestAlreadyExists", "message": "Action is already in progress"}}
+    fake_http.route("POST", f"/machines/{DEVICE_ID}/runAntiVirusScan", FakeResponse(400, body))
+    client = DefenderClient(TENANT_ID, "client", "secret", http=fake_http)
+
+    assert client.run_antivirus_scan(DEVICE_ID, "comment") is False
+
+
+def test_run_antivirus_scan_other_400_raises(fake_http):
+    token_route(fake_http)
+    body = {"error": {"code": "InvalidInput", "message": "bad"}}
+    fake_http.route("POST", f"/machines/{DEVICE_ID}/runAntiVirusScan", FakeResponse(400, body))
+    client = DefenderClient(TENANT_ID, "client", "secret", http=fake_http)
+
+    with pytest.raises(DefenderActionError):
+        client.run_antivirus_scan(DEVICE_ID, "comment")
 
 
 def test_run_antivirus_scan_full_when_requested(fake_http):

@@ -19,6 +19,16 @@ class DefenderActionError(Exception):
     """Raised when a Graph/MDE containment action cannot be completed."""
 
 
+def _mde_error_code(resp) -> str | None:
+    """The ``error.code`` of an MDE error response, or None when the body carries none."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return None
+    error = body.get("error") if isinstance(body, dict) else None
+    return error.get("code") if isinstance(error, dict) else None
+
+
 class DefenderClient:
     def __init__(self, tenant_id: str, client_id: str, client_secret: str, http=requests):
         self.tenant_id = tenant_id
@@ -128,9 +138,11 @@ class DefenderClient:
         if not (200 <= resp.status_code < 300):
             raise DefenderActionError(f"Failed to isolate device {device_id}: HTTP {resp.status_code} — {resp.text}")
 
-    def run_antivirus_scan(self, device_id: str, comment: str, full: bool = False) -> None:
+    def run_antivirus_scan(self, device_id: str, comment: str, full: bool = False) -> bool:
         """Trigger a Microsoft Defender Antivirus scan on a device (Quick unless full=True).
 
+        Returns True when a scan was started, False when MDE refused it because a scan of the
+        device is already pending (``ActiveRequestAlreadyExists``): that scan will run anyway.
         Requires the Defender for Endpoint 'Machine.Scan' application permission.
         """
         resp = self.http.post(
@@ -139,7 +151,10 @@ class DefenderClient:
             json={"Comment": comment, "ScanType": "Full" if full else "Quick"},
             timeout=30,
         )
+        if resp.status_code == 400 and _mde_error_code(resp) == "ActiveRequestAlreadyExists":
+            return False
         if not (200 <= resp.status_code < 300):
             raise DefenderActionError(
                 f"Failed to run antivirus scan on device {device_id}: HTTP {resp.status_code} — {resp.text}"
             )
+        return True
